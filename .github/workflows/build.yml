@@ -23,11 +23,12 @@ jobs:
           flutter-version: '3.24.0'
           channel: 'stable'
 
-      - name: Create base project if empty
+      - name: Generate Android files
+        run: flutter create --org ru.mymessenger --project-name my_messenger --platforms android .
+
+      - name: Add permissions
         run: |
-          if [ ! -f "pubspec.yaml" ]; then
-            flutter create --org ru.mymessenger --project-name my_messenger .
-          fi
+          sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"\/>\n    <uses-permission android:name="android.permission.CAMERA"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
 
       - name: Build APK
         run: flutter build apk --release
