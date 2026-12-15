@@ -1,4 +1,9 @@
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:mqtt_client/mqtt_client.dart';
+import 'package:mqtt_client/mqtt_server_client.dart';
 
 void main() {
   runApp(const MyMessengerApp());
@@ -19,232 +24,270 @@ class MyMessengerApp extends StatelessWidget {
           elevation: 0,
         ),
       ),
-      home: const ChatsListScreen(),
+      home: const RegistrationScreen(),
     );
   }
 }
 
-class ChatsListScreen extends StatelessWidget {
-  const ChatsListScreen({super.key});
-
-  final List<Map<String, String>> chats = const [
-    {'name': 'Алексей', 'lastMsg': 'Привет! Проверяем связь?', 'time': '21:20'},
-    {'name': 'Команда проекта', 'lastMsg': 'Созвон через 5 минут', 'time': '19:45'},
-    {'name': 'Избранное', 'lastMsg': 'Мои заметки и идеи', 'time': 'Вчера'},
-  ];
+// 1. ЭКРАН ВХОДА И КОДА КОМНАТЫ ДЛЯ СВЯЗИ С ДРУГОМ
+class RegistrationScreen extends StatefulWidget {
+  const RegistrationScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Мой Мессенджер', style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.videocam_rounded, color: Colors.blueAccent),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const CallScreen(callerName: 'Быстрый созвон')),
-              );
-            },
-          ),
-        ],
-      ),
-      body: ListView.separated(
-        itemCount: chats.length,
-        separatorBuilder: (_, __) => const Divider(color: Colors.white12, height: 1),
-        itemBuilder: (context, index) {
-          final chat = chats[index];
-          return ListTile(
-            leading: CircleAvatar(
-              backgroundColor: Colors.blueAccent,
-              child: Text(chat['name']![0], style: const TextStyle(color: Colors.white)),
-            ),
-            title: Text(chat['name']!, style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text(chat['lastMsg']!, maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: Text(chat['time']!, style: const TextStyle(color: Colors.white54, fontSize: 12)),
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => ChatScreen(userName: chat['name']!)),
-              );
-            },
-          );
-        },
+  State<RegistrationScreen> createState() => _RegistrationScreenState();
+}
+
+class _RegistrationScreenState extends State<RegistrationScreen> {
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _roomController = TextEditingController(text: '7777');
+
+  void _enterMessenger() {
+    final name = _nameController.text.trim();
+    final room = _roomController.text.trim();
+    if (name.isEmpty || room.isEmpty) return;
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChatsListScreen(currentUserName: name, secretRoomCode: room),
       ),
     );
-  }
-}
-
-class ChatScreen extends StatefulWidget {
-  final String userName;
-  const ChatScreen({super.key, required this.userName});
-
-  @override
-  State<ChatScreen> createState() => _ChatScreenState();
-}
-
-class _ChatScreenState extends State<ChatScreen> {
-  final TextEditingController _controller = TextEditingController();
-  final List<Map<String, dynamic>> _messages = [
-    {'text': 'Привет! Как слышно?', 'isMe': false},
-    {'text': 'Отлично! Тестируем наше новое приложение.', 'isMe': true},
-  ];
-
-  void _sendMessage() {
-    if (_controller.text.trim().isEmpty) return;
-    setState(() {
-      _messages.add({'text': _controller.text.trim(), 'isMe': true});
-      _controller.clear();
-    });
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.userName),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.call, color: Colors.greenAccent),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => CallScreen(callerName: widget.userName)),
-              );
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.videocam, color: Colors.blueAccent),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => CallScreen(callerName: widget.userName, isVideo: true)),
-              );
-            },
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: _messages.length,
-              itemBuilder: (context, index) {
-                final msg = _messages[index];
-                final isMe = msg['isMe'] as bool;
-                return Align(
-                  alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(vertical: 4),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: isMe ? Colors.blueAccent : const Color(0xFF1E293B),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Text(msg['text'], style: const TextStyle(fontSize: 16)),
-                  ),
-                );
-              },
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            color: const Color(0xFF1E293B),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _controller,
-                    decoration: const InputDecoration(
-                      hintText: 'Сообщение...',
-                      border: InputBorder.none,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.send_rounded, color: Colors.blueAccent),
-                  onPressed: _sendMessage,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class CallScreen extends StatefulWidget {
-  final String callerName;
-  final bool isVideo;
-  const CallScreen({super.key, required this.callerName, this.isVideo = false});
-
-  @override
-  State<CallScreen> createState() => _CallScreenState();
-}
-
-class _CallScreenState extends State<CallScreen> {
-  bool micMuted = false;
-  bool speakerOn = true;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF090D16),
       body: SafeArea(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 48),
-              child: Column(
-                children: [
-                  CircleAvatar(
-                    radius: 48,
-                    backgroundColor: Colors.blueAccent.withOpacity(0.2),
-                    child: const Icon(Icons.person, size: 54, color: Colors.blueAccent),
-                  ),
-                  const SizedBox(height: 20),
-                  Text(widget.callerName, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  Text(
-                    widget.isVideo ? 'Видеозвонок • Соединение...' : 'Аудиозвонок • 00:01',
-                    style: const TextStyle(color: Colors.greenAccent, fontSize: 16),
-                  ),
-                ],
+        child: Padding(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Icon(Icons.bolt_rounded, size: 76, color: Colors.blueAccent),
+              const SizedBox(height: 16),
+              const Text(
+                'Мгновенный вход',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 48),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  IconButton.filled(
-                    style: IconButton.styleFrom(backgroundColor: micMuted ? Colors.white : Colors.white12),
-                    icon: Icon(micMuted ? Icons.mic_off : Icons.mic, color: micMuted ? Colors.black : Colors.white),
-                    iconSize: 30,
-                    onPressed: () => setState(() => micMuted = !micMuted),
-                  ),
-                  IconButton.filled(
-                    style: IconButton.styleFrom(backgroundColor: Colors.redAccent),
-                    icon: const Icon(Icons.call_end, color: Colors.white),
-                    iconSize: 34,
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                  IconButton.filled(
-                    style: IconButton.styleFrom(backgroundColor: speakerOn ? Colors.blueAccent : Colors.white12),
-                    icon: const Icon(Icons.volume_up, color: Colors.white),
-                    iconSize: 30,
-                    onPressed: () => setState(() => speakerOn = !speakerOn),
-                  ),
-                ],
+              const SizedBox(height: 8),
+              const Text(
+                'Введите одинаковый секретный код с другом, чтобы общаться в реальном времени',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white60),
               ),
-            ),
-          ],
+              const SizedBox(height: 32),
+              TextField(
+                controller: _nameController,
+                decoration: InputDecoration(
+                  labelText: 'Ваше имя',
+                  filled: true,
+                  fillColor: const Color(0xFF1E293B),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _roomController,
+                decoration: InputDecoration(
+                  labelText: 'Секретный код чата (для вас и друга)',
+                  filled: true,
+                  fillColor: const Color(0xFF1E293B),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                ),
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.blueAccent,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: _enterMessenger,
+                child: const Text('Подключиться', style: TextStyle(fontSize: 16, color: Colors.white)),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
+
+// 2. СПИСОК ЧАТОВ
+class ChatsListScreen extends StatelessWidget {
+  final String currentUserName;
+  final String secretRoomCode;
+  const ChatsListScreen({super.key, required this.currentUserName, required this.secretRoomCode});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Мой Мессенджер', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            Text('$currentUserName • Канал #$secretRoomCode', style: const TextStyle(fontSize: 12, color: Colors.greenAccent)),
+          ],
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.sos_rounded, color: Colors.redAccent, size: 28),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const CallScreen(callerName: 'ЭКСТРЕННЫЙ ВЫЗОВ (112)', isEmergency: true)),
+              );
+            },
+          ),
+        ],
+      ),
+      body: ListView(
+        children: [
+          ListTile(
+            leading: const CircleAvatar(
+              backgroundColor: Colors.green,
+              child: Icon(Icons.wifi_tethering, color: Colors.white),
+            ),
+            title: Text('Общий чат с другом (#$secretRoomCode)', style: const TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: const Text('Нажмите, чтобы начать мгновенную переписку'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => LiveChatScreen(
+                    currentUserName: currentUserName,
+                    secretRoomCode: secretRoomCode,
+                  ),
+                ),
+              );
+            },
+          ),
+          const Divider(color: Colors.white12, height: 1),
+          ListTile(
+            leading: const CircleAvatar(
+              backgroundColor: Colors.blueAccent,
+              child: Icon(Icons.bookmark, color: Colors.white),
+            ),
+            title: const Text('Избранное'),
+            subtitle: const Text('Личные заметки'),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => LiveChatScreen(
+                    currentUserName: currentUserName,
+                    secretRoomCode: '${secretRoomCode}_notes_$currentUserName',
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// 3. ЖИВОЙ ЧАТ С МГНОВЕННОЙ ДОСТАВКОЙ МЕЖДУ ТЕЛЕФОНАМИ (MQTT)
+class LiveChatScreen extends StatefulWidget {
+  final String currentUserName;
+  final String secretRoomCode;
+  const LiveChatScreen({super.key, required this.currentUserName, required this.secretRoomCode});
+
+  @override
+  State<LiveChatScreen> createState() => _LiveChatScreenState();
+}
+
+class _LiveChatScreenState extends State<LiveChatScreen> {
+  final TextEditingController _controller = TextEditingController();
+  final List<Map<String, dynamic>> _messages = [];
+  final List<String> _builtInStickers = ['😎', '🔥', '🚀', '👍', '🎉', '❤️', '😂', '🤖', '👋', '⚡'];
+
+  late MqttServerClient _client;
+  late String _clientId;
+  late String _topic;
+  bool _isConnected = false;
+  bool _showStickers = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _clientId = 'user_${Random().nextInt(999999)}';
+    _topic = 'mardanov_messenger/room_${widget.secretRoomCode}';
+    _connectToBroker();
+  }
+
+  Future<void> _connectToBroker() async {
+    _client = MqttServerClient('https://hivemq.com', _clientId);
+    _client.port = 1883;
+    _client.keepAlivePeriod = 30;
+    _client.autoReconnect = true;
+    _client.connectionMessage = MqttConnectMessage()
+        .withClientIdentifier(_clientId)
+        .startClean();
+
+    try {
+      await _client.connect();
+      if (_client.connectionStatus?.state == MqttConnectionState.connected) {
+        if (mounted) setState(() => _isConnected = true);
+        _client.subscribe(_topic, MqttQos.atMostOnce);
+
+        _client.updates!.listen((List<MqttReceivedMessage<MqttMessage?>>? c) {
+          final recMess = c![0].payload as MqttPublishMessage;
+          final rawString = utf8.decode(recMess.payload.message);
+
+          try {
+            final data = jsonDecode(rawString);
+            // Не дублируем своё же сообщение, если оно пришло обратно
+            if (data['senderId'] != _clientId && mounted) {
+              setState(() {
+                _messages.add({
+                  'sender': data['sender'] ?? 'Друг',
+                  'text': data['text'] ?? '',
+                  'isMe': false,
+                  'isSticker': data['isSticker'] ?? false,
+                });
+              });
+            }
+          } catch (_) {}
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isConnected = false);
+    }
+  }
+
+  void _sendMessage({String? customText, bool isSticker = false, Uint8List? imageBytes}) {
+    final textToSend = customText ?? _controller.text.trim();
+    if (textToSend.isEmpty && imageBytes == null) return;
+
+    // Добавляем себе на экран сразу
+    setState(() {
+      _messages.add({
+        'sender': widget.currentUserName,
+        'text': textToSend,
+        'isMe': true,
+        'isSticker': isSticker,
+        'imageBytes': imageBytes,
+      });
+      if (customText == null && imageBytes == null) {
+        _controller.clear();
+      }
+    });
+
+    // Отправляем другу мгновенно по сети
+    if (_isConnected && imageBytes == null) {
+      final payload = jsonEncode({
+        'senderId': _clientId,
+        'sender': widget.currentUserName,
+        'text': textToSend,
+        'isSticker': isSticker,
+      });
+      final builder = MqttClientPayloadBuilder();
+      builder.addUTF8String(payload);
+
+          
