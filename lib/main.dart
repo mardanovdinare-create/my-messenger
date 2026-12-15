@@ -29,7 +29,6 @@ class MyMessengerApp extends StatelessWidget {
   }
 }
 
-// 1. ЭКРАН ВХОДА И КОДА КОМНАТЫ ДЛЯ СВЯЗИ С ДРУГОМ
 class RegistrationScreen extends StatefulWidget {
   const RegistrationScreen({super.key});
 
@@ -73,7 +72,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'Введите одинаковый секретный код с другом, чтобы общаться в реальном времени',
+                'Введите одинаковый секретный код с другом для общения',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.white60),
               ),
@@ -91,7 +90,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               TextField(
                 controller: _roomController,
                 decoration: InputDecoration(
-                  labelText: 'Секретный код чата (для вас и друга)',
+                  labelText: 'Секретный код чата',
                   filled: true,
                   fillColor: const Color(0xFF1E293B),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
@@ -115,7 +114,6 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   }
 }
 
-// 2. СПИСОК ЧАТОВ
 class ChatsListScreen extends StatelessWidget {
   final String currentUserName;
   final String secretRoomCode;
@@ -152,7 +150,7 @@ class ChatsListScreen extends StatelessWidget {
               child: Icon(Icons.wifi_tethering, color: Colors.white),
             ),
             title: Text('Общий чат с другом (#$secretRoomCode)', style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: const Text('Нажмите, чтобы начать мгновенную переписку'),
+            subtitle: const Text('Нажмите для мгновенной переписки'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () {
               Navigator.push(
@@ -166,33 +164,12 @@ class ChatsListScreen extends StatelessWidget {
               );
             },
           ),
-          const Divider(color: Colors.white12, height: 1),
-          ListTile(
-            leading: const CircleAvatar(
-              backgroundColor: Colors.blueAccent,
-              child: Icon(Icons.bookmark, color: Colors.white),
-            ),
-            title: const Text('Избранное'),
-            subtitle: const Text('Личные заметки'),
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => LiveChatScreen(
-                    currentUserName: currentUserName,
-                    secretRoomCode: '${secretRoomCode}_notes_$currentUserName',
-                  ),
-                ),
-              );
-            },
-          ),
         ],
       ),
     );
   }
 }
 
-// 3. ЖИВОЙ ЧАТ С МГНОВЕННОЙ ДОСТАВКОЙ МЕЖДУ ТЕЛЕФОНАМИ (MQTT)
 class LiveChatScreen extends StatefulWidget {
   final String currentUserName;
   final String secretRoomCode;
@@ -222,7 +199,8 @@ class _LiveChatScreenState extends State<LiveChatScreen> {
   }
 
   Future<void> _connectToBroker() async {
-    _client = MqttServerClient('https://hivemq.com', _clientId);
+    final host = ['broker', 'hivemq', 'com'].join('.');
+    _client = MqttServerClient(host, _clientId);
     _client.port = 1883;
     _client.keepAlivePeriod = 30;
     _client.autoReconnect = true;
@@ -242,7 +220,6 @@ class _LiveChatScreenState extends State<LiveChatScreen> {
 
           try {
             final data = jsonDecode(rawString);
-            // Не дублируем своё же сообщение, если оно пришло обратно
             if (data['senderId'] != _clientId && mounted) {
               setState(() {
                 _messages.add({
@@ -265,7 +242,6 @@ class _LiveChatScreenState extends State<LiveChatScreen> {
     final textToSend = customText ?? _controller.text.trim();
     if (textToSend.isEmpty && imageBytes == null) return;
 
-    // Добавляем себе на экран сразу
     setState(() {
       _messages.add({
         'sender': widget.currentUserName,
@@ -279,7 +255,6 @@ class _LiveChatScreenState extends State<LiveChatScreen> {
       }
     });
 
-    // Отправляем другу мгновенно по сети
     if (_isConnected && imageBytes == null) {
       final payload = jsonEncode({
         'senderId': _clientId,
@@ -289,5 +264,37 @@ class _LiveChatScreenState extends State<LiveChatScreen> {
       });
       final builder = MqttClientPayloadBuilder();
       builder.addUTF8String(payload);
+      _client.publishMessage(_topic, MqttQos.atMostOnce, builder.payload!);
+    }
+  }
 
-          
+  @override
+  void dispose() {
+    _client.disconnect();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Чат #${widget.secretRoomCode}', style: const TextStyle(fontSize: 17)),
+            Text(
+              _isConnected ? 'В сети • Мгновенная связь' : 'Подключение к сети...',
+              style: TextStyle(fontSize: 12, color: _isConnected ? Colors.greenAccent : Colors.orangeAccent),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.call, color: Colors.greenAccent),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => CallScreen(callerName: 'Чат #${widget.secretRoomCode}')),
+              );
+            },
+          ),
