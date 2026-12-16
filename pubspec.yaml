@@ -10,13 +10,13 @@ dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
-  mqtt_client: ^10.5.1
-dependencies:
-  flutter:
-    sdk: flutter
-  cupertino_icons: ^1.0.8
-  mqtt_client: ^10.5.1
-  flutter_webrtc: ^0.11.7
+  # База данных и авторизация (чаты, профили, СМС)
+  supabase_flutter: ^2.8.0
+  # Доступ к телефонной книге
+  flutter_contacts: ^1.1.9
+  permission_handler: ^11.3.1
+  # Готовые групповые звонки на 3-6 человек
+  zego_uikit_prebuilt_call: ^4.16.0
 
 dev_dependencies:
   flutter_test:
