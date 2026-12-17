@@ -391,10 +391,4 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 }
 
-  Future<void> _openDirect(String fUid, String fName) async {
-    final myUid = FirebaseAuth.instance.currentUser!.uid;
-    final pair = List.of([myUid, fUid])..sort();
-    final cid = '${pair.first}_${pair.last}';
-    await FirebaseFirestore.instance.collection('chats').doc(cid).set({'title': fName, 'isGroup': false, 'members': pair}, SetOptions(merge: true));
-
-
+  
