@@ -10,13 +10,12 @@ dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
-  # База данных и авторизация (чаты, профили, СМС)
-  supabase_flutter: ^2.8.0
-  # Доступ к телефонной книге
+  firebase_core: ^3.6.0
+  firebase_auth: ^5.3.1
+  cloud_firestore: ^5.4.4
   flutter_contacts: ^1.1.9
   permission_handler: ^11.3.1
-  # Готовые групповые звонки на 3-6 человек
-  zego_uikit_prebuilt_call: ^4.16.0
+  jitsi_meet_flutter_sdk: ^10.3.0
 
 dev_dependencies:
   flutter_test:
