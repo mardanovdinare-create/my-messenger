@@ -224,6 +224,172 @@ class _ContactsScreenState extends State<ContactsScreen> {
     final u = snap.docs.first.data();
     _openDirect(u['uid'], u['name'] ?? phone);
   }
+  Future<void> _openDirect(String fUid, String fName) async {
+    final myUid = FirebaseAuth.instance.currentUser!.uid;
+    final pair = List.of([myUid, fUid])..sort();
+    final cid = '${pair.first}_${pair.last}';
+    await FirebaseFirestore.instance.collection('chats').doc(cid).set({'title': fName, 'isGroup': false, 'members': pair}, SetOptions(merge: true));
+    if (mounted) Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ChatRoomScreen(chatId: cid, chatTitle: fName)));
+  }
+
+  Future<void> _createGroup() async {
+    if (_picked.isEmpty || _picked.length > 5) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Выберите от 1 до 5 друзей (всего до 6 чел.)')));
+      return;
+    }
+    final myUid = FirebaseAuth.instance.currentUser!.uid;
+    final members = List.of([myUid, ..._picked]);
+    final title = _groupCtrl.text.trim().isEmpty ? 'Группа (${members.length} чел.)' : _groupCtrl.text.trim();
+    final ref = await FirebaseFirestore.instance.collection('chats').add({'title': title, 'isGroup': true, 'members': members, 'lastMessage': 'Группа создана'});
+    if (mounted) Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ChatRoomScreen(chatId: ref.id, chatTitle: title)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.isGroup ? 'Группа (до 6 чел.)' : 'Контакты')),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Expanded(child: TextField(controller: _phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(hintText: 'Номер (+7...)', border: OutlineInputBorder(), isDense: true))),
+                const SizedBox(width: 8),
+                ElevatedButton(onPressed: _findManual, child: const Text('Найти')),
+              ],
+            ),
+          ),
+          if (widget.isGroup)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: TextField(controller: _groupCtrl, decoration: const InputDecoration(hintText: 'Название группы', border: OutlineInputBorder(), isDense: true)),
+            ),
+          const Divider(),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _friends.isEmpty
+                    ? const Center(child: Text('Друзей из книги пока нет.\nНайдите по номеру выше!', textAlign: TextAlign.center))
+                    : ListView.builder(
+                        itemCount: _friends.length,
+                        itemBuilder: (context, i) {
+                          final f = _friends[i];
+                          final sel = _picked.contains(f['uid']);
+                          return ListTile(
+                            leading: const CircleAvatar(child: Icon(Icons.person)),
+                            title: Text(f['name']),
+                            subtitle: Text(f['phone']),
+                            trailing: widget.isGroup ? Checkbox(value: sel, onChanged: (v) => setState(() => v == true ? _picked.add(f['uid']) : _picked.remove(f['uid']))) : const Icon(Icons.chat),
+                            onTap: () => widget.isGroup ? setState(() => sel ? _picked.remove(f['uid']) : _picked.add(f['uid'])) : _openDirect(f['uid'], f['name']),
+                          );
+                        },
+                      ),
+          ),
+        ],
+      ),
+      floatingActionButton: widget.isGroup ? FloatingActionButton.extended(onPressed: _createGroup, icon: const Icon(Icons.check), label: Text('Создать (${_picked.length + 1}/6)')) : null,
+    );
+  }
+}
+
+class ChatRoomScreen extends StatefulWidget {
+  final String chatId;
+  final String chatTitle;
+  const ChatRoomScreen({super.key, required this.chatId, required this.chatTitle});
+  @override
+  State<ChatRoomScreen> createState() => _ChatRoomScreenState();
+}
+
+class _ChatRoomScreenState extends State<ChatRoomScreen> {
+  final _msgCtrl = TextEditingController();
+  final _jitsi = JitsiMeet();
+
+  Future<void> _startCall() async {
+    await Permission.microphone.request();
+    await Permission.camera.request();
+    final user = FirebaseAuth.instance.currentUser!;
+    final room = 'MyMsgCall_${widget.chatId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '')}';
+    await FirebaseFirestore.instance.collection('chats').doc(widget.chatId).collection('messages').add({
+      'text': '📞 Идет групповой звонок! Нажмите на зеленую трубку сверху.',
+      'senderId': user.uid, 'senderPhone': user.phoneNumber ?? 'Участник', 'createdAt': FieldValue.serverTimestamp(),
+    });
+    await _jitsi.join(JitsiMeetConferenceOptions(
+      room: room,
+      configOverrides: {"startWithAudioMuted": false, "startWithVideoMuted": true},
+      userInfo: JitsiMeetUserInfo(displayName: user.phoneNumber ?? 'Участник'),
+    ));
+  }
+
+  Future<void> _sendMsg() async {
+    final text = _msgCtrl.text.trim();
+    if (text.isEmpty) return;
+    _msgCtrl.clear();
+    final user = FirebaseAuth.instance.currentUser!;
+    final ref = FirebaseFirestore.instance.collection('chats').doc(widget.chatId);
+    await ref.collection('messages').add({'text': text, 'senderId': user.uid, 'senderPhone': user.phoneNumber ?? '', 'createdAt': FieldValue.serverTimestamp()});
+    await ref.update({'lastMessage': text});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final myUid = FirebaseAuth.instance.currentUser!.uid;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.chatTitle),
+        actions: [IconButton(icon: const Icon(Icons.call, color: Colors.green, size: 28), onPressed: _startCall)],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: StreamBuilder<QuerySnapshot>(
+              stream: FirebaseFirestore.instance.collection('chats').doc(widget.chatId).collection('messages').orderBy('createdAt', descending: true).snapshots(),
+              builder: (context, snap) {
+                if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                final msgs = snap.data!.docs;
+                return ListView.builder(
+                  reverse: true,
+                  itemCount: msgs.length,
+                  itemBuilder: (context, i) {
+                    final d = msgs[i].data() as Map<String, dynamic>;
+                    final isMe = d['senderId'] == myUid;
+                    return Align(
+                      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(color: isMe ? Colors.teal.shade100 : Colors.grey.shade200, borderRadius: BorderRadius.circular(12)),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (!isMe) Text(d['senderPhone'] ?? '', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                            Text(d['text'] ?? '', style: const TextStyle(fontSize: 16)),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Row(
+                children: [
+                  Expanded(child: TextField(controller: _msgCtrl, decoration: const InputDecoration(hintText: 'Сообщение...', border: OutlineInputBorder()))),
+                  const SizedBox(width: 8),
+                  IconButton.filled(onPressed: _sendMsg, icon: const Icon(Icons.send)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
   Future<void> _openDirect(String fUid, String fName) async {
     final myUid = FirebaseAuth.instance.currentUser!.uid;
