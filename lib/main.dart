@@ -13,38 +13,27 @@ void main() async {
 }
 
 String normalizePhone(String raw) {
-  String digits = raw.replaceAll(RegExp(r'\D'), '');
-  if (digits.length == 11 && digits.startsWith('8')) {
-    digits = '7${digits.substring(1)}';
-  }
-  if (digits.length == 10) {
-    digits = '7$digits';
-  }
-  return '+$digits';
+  String d = raw.replaceAll(RegExp(r'\D'), '');
+  if (d.length == 11 && d.startsWith('8')) d = '7${d.substring(1)}';
+  if (d.length == 10) d = '7$d';
+  return '+$d';
 }
 
 class MyMessengerApp extends StatelessWidget {
   const MyMessengerApp({super.key});
-
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Мой Мессенджер',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
-        useMaterial3: true,
-      ),
+      theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal), useMaterial3: true),
       home: StreamBuilder<User?>(
         stream: FirebaseAuth.instance.authStateChanges(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) {
             return const Scaffold(body: Center(child: CircularProgressIndicator()));
           }
-          if (snapshot.hasData) {
-            return const ChatsHomeScreen();
-          }
-          return const PhoneAuthScreen();
+          return snap.hasData ? const ChatsHomeScreen() : const PhoneAuthScreen();
         },
       ),
     );
@@ -53,79 +42,55 @@ class MyMessengerApp extends StatelessWidget {
 
 class PhoneAuthScreen extends StatefulWidget {
   const PhoneAuthScreen({super.key});
-
   @override
   State<PhoneAuthScreen> createState() => _PhoneAuthScreenState();
 }
 
 class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
-  final _phoneController = TextEditingController(text: '+7');
-  final _codeController = TextEditingController();
-  final _nameController = TextEditingController();
-  String? _verificationId;
+  final _phoneCtrl = TextEditingController(text: '+7');
+  final _codeCtrl = TextEditingController();
+  final _nameCtrl = TextEditingController();
+  String? _verId;
   bool _codeSent = false;
   bool _loading = false;
 
   Future<void> _sendSms() async {
-    final phone = normalizePhone(_phoneController.text);
+    final phone = normalizePhone(_phoneCtrl.text);
     if (phone.length < 11) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Введите корректный номер телефона')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Введите корректный номер')));
       return;
     }
     setState(() => _loading = true);
     await FirebaseAuth.instance.verifyPhoneNumber(
       phoneNumber: phone,
-      verificationCompleted: (PhoneAuthCredential credential) async {
-        await _signInWithCredential(credential, phone);
-      },
-      verificationFailed: (FirebaseAuthException e) {
+      verificationCompleted: (cred) => _finishSignIn(cred, phone),
+      verificationFailed: (e) {
         setState(() => _loading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Ошибка: ${e.message}')),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: ${e.message}')));
       },
-      codeSent: (String verificationId, int? resendToken) {
-        setState(() {
-          _verificationId = verificationId;
-          _codeSent = true;
-          _loading = false;
-        });
-      },
-      codeAutoRetrievalTimeout: (String verificationId) {
-        _verificationId = verificationId;
-      },
+      codeSent: (vId, _) => setState(() { _verId = vId; _codeSent = true; _loading = false; }),
+      codeAutoRetrievalTimeout: (vId) => _verId = vId,
     );
   }
 
   Future<void> _verifyCode() async {
-    if (_verificationId == null || _codeController.text.trim().isEmpty) return;
+    if (_verId == null || _codeCtrl.text.trim().isEmpty) return;
     setState(() => _loading = true);
     try {
-      final credential = PhoneAuthProvider.credential(
-        verificationId: _verificationId!,
-        smsCode: _codeController.text.trim(),
-      );
-      await _signInWithCredential(credential, normalizePhone(_phoneController.text));
-    } catch (e) {
+      final cred = PhoneAuthProvider.credential(verificationId: _verId!, smsCode: _codeCtrl.text.trim());
+      await _finishSignIn(cred, normalizePhone(_phoneCtrl.text));
+    } catch (_) {
       setState(() => _loading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Неверный код из СМС')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Неверный код')));
     }
   }
 
-  Future<void> _signInWithCredential(PhoneAuthCredential credential, String phone) async {
-    final userCred = await FirebaseAuth.instance.signInWithCredential(credential);
-    final uid = userCred.user!.uid;
-    final name = _nameController.text.trim().isEmpty ? phone : _nameController.text.trim();
-
+  Future<void> _finishSignIn(PhoneAuthCredential cred, String phone) async {
+    final res = await FirebaseAuth.instance.signInWithCredential(cred);
+    final uid = res.user!.uid;
+    final name = _nameCtrl.text.trim().isEmpty ? phone : _nameCtrl.text.trim();
     await FirebaseFirestore.instance.collection('users').doc(uid).set({
-      'uid': uid,
-      'phone': phone,
-      'name': name,
-      'updatedAt': FieldValue.serverTimestamp(),
+      'uid': uid, 'phone': phone, 'name': name, 'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   }
 
@@ -141,55 +106,17 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
             const Icon(Icons.chat_bubble_rounded, size: 64, color: Colors.teal),
             const SizedBox(height: 20),
             if (!_codeSent) ...[
-              TextField(
-                controller: _nameController,
-                decoration: const InputDecoration(
-                  labelText: 'Ваше имя (как вас увидят друзья)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
+              TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Ваше имя', border: OutlineInputBorder())),
               const SizedBox(height: 12),
-              TextField(
-                controller: _phoneController,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'Номер телефона (+7...)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
+              TextField(controller: _phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Номер телефона (+7...)', border: OutlineInputBorder())),
               const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton(
-                  onPressed: _loading ? null : _sendSms,
-                  child: _loading
-                      ? const CircularProgressIndicator()
-                      : const Text('Получить СМС-код'),
-                ),
-              ),
+              SizedBox(width: double.infinity, height: 48, child: ElevatedButton(onPressed: _loading ? null : _sendSms, child: _loading ? const CircularProgressIndicator() : const Text('Получить СМС-код'))),
             ] else ...[
-              Text('Код отправлен на ${_phoneController.text}'),
+              Text('Код отправлен на ${_phoneCtrl.text}'),
               const SizedBox(height: 12),
-              TextField(
-                controller: _codeController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Код из СМС',
-                  border: OutlineInputBorder(),
-                ),
-              ),
+              TextField(controller: _codeCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Код из СМС', border: OutlineInputBorder())),
               const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton(
-                  onPressed: _loading ? null : _verifyCode,
-                  child: _loading
-                      ? const CircularProgressIndicator()
-                      : const Text('Войти'),
-                ),
-              ),
+              SizedBox(width: double.infinity, height: 48, child: ElevatedButton(onPressed: _loading ? null : _verifyCode, child: _loading ? const CircularProgressIndicator() : const Text('Войти'))),
             ]
           ],
         ),
@@ -200,89 +127,40 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
 
 class ChatsHomeScreen extends StatelessWidget {
   const ChatsHomeScreen({super.key});
-
   @override
   Widget build(BuildContext context) {
-    final currentUser = FirebaseAuth.instance.currentUser!;
-
+    final myUid = FirebaseAuth.instance.currentUser!.uid;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Мои чаты'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.group_add),
-            tooltip: 'Создать группу (до 6 чел.)',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const ContactsScreen(isGroupMode: true)),
-              );
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.logout),
-            onPressed: () => FirebaseAuth.instance.signOut(),
-          ),
+          IconButton(icon: const Icon(Icons.group_add), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ContactsScreen(isGroup: true)))),
+          IconButton(icon: const Icon(Icons.logout), onPressed: () => FirebaseAuth.instance.signOut()),
         ],
       ),
       body: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance
-            .collection('chats')
-            .where('members', arrayContains: currentUser.uid)
-            .snapshots(),
-        builder: (context, snapshot) {
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final chats = snapshot.data!.docs;
-          if (chats.isEmpty) {
-            return const Center(
-              child: Text(
-                'Пока нет переписок.\nНажмите на кнопку Контакты внизу, чтобы найти друзей!',
-                textAlign: TextAlign.center,
-              ),
-            );
-          }
-
+        stream: FirebaseFirestore.instance.collection('chats').where('members', arrayContains: myUid).snapshots(),
+        builder: (context, snap) {
+          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+          final docs = snap.data!.docs;
+          if (docs.isEmpty) return const Center(child: Text('Нет чатов. Нажмите Контакты внизу!', textAlign: TextAlign.center));
           return ListView.builder(
-            itemCount: chats.length,
-            itemBuilder: (context, index) {
-              final chat = chats[index];
-              final data = chat.data() as Map<String, dynamic>;
-              final title = data['title'] ?? 'Чат';
-              final lastMsg = data['lastMessage'] ?? 'Нет сообщений';
-              final isGroup = data['isGroup'] == true;
-
+            itemCount: docs.length,
+            itemBuilder: (context, i) {
+              final d = docs[i].data() as Map<String, dynamic>;
+              final title = d['title'] ?? 'Чат';
               return ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: Colors.teal,
-                  child: Icon(isGroup ? Icons.groups : Icons.person, color: Colors.white),
-                ),
+                leading: CircleAvatar(backgroundColor: Colors.teal, child: Icon(d['isGroup'] == true ? Icons.groups : Icons.person, color: Colors.white)),
                 title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(lastMsg, maxLines: 1, overflow: TextOverflow.ellipsis),
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => ChatRoomScreen(
-                        chatId: chat.id,
-                        chatTitle: title,
-                      ),
-                    ),
-                  );
-                },
+                subtitle: Text(d['lastMessage'] ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatRoomScreen(chatId: docs[i].id, chatTitle: title))),
               );
             },
           );
         },
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const ContactsScreen(isGroupMode: false)),
-          );
-        },
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ContactsScreen(isGroup: false))),
         icon: const Icon(Icons.contacts),
         label: const Text('Контакты'),
       ),
@@ -291,12 +169,66 @@ class ChatsHomeScreen extends StatelessWidget {
 }
 
 class ContactsScreen extends StatefulWidget {
-  final bool isGroupMode;
-  const ContactsScreen({super.key, required this.isGroupMode});
-
+  final bool isGroup;
+  const ContactsScreen({super.key, required this.isGroup});
   @override
   State<ContactsScreen> createState() => _ContactsScreenState();
 }
 
 class _ContactsScreenState extends State<ContactsScreen> {
+  List<Map<String, dynamic>> _friends = List.empty(growable: true);
+  final Set<String> _picked = <String>{};
+  final _phoneCtrl = TextEditingController();
+  final _groupCtrl = TextEditingController();
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadContacts();
+  }
+
+  Future<void> _loadContacts() async {
+    if (!await Permission.contacts.request().isGranted) {
+      setState(() => _loading = false);
+      return;
+    }
+    final contacts = await FlutterContacts.getContacts(withProperties: true);
+    final Set<String> phones = <String>{};
+    final Map<String, String> names = <String, String>{};
+    for (var c in contacts) {
+      for (var p in c.phones) {
+        final n = normalizePhone(p.number);
+        if (n.length >= 11) { phones.add(n); names[n] = c.displayName; }
+      }
+    }
+    final myUid = FirebaseAuth.instance.currentUser!.uid;
+    final users = await FirebaseFirestore.instance.collection('users').get();
+    final List<Map<String, dynamic>> found = List.empty(growable: true);
+    for (var doc in users.docs) {
+      final d = doc.data();
+      if (d['uid'] != myUid && phones.contains(d['phone'])) {
+        found.add({'uid': d['uid'], 'phone': d['phone'], 'name': names[d['phone']] ?? d['name'] ?? d['phone']});
+      }
+    }
+    setState(() { _friends = found; _loading = false; });
+  }
+
+  Future<void> _findManual() async {
+    final phone = normalizePhone(_phoneCtrl.text);
+    final snap = await FirebaseFirestore.instance.collection('users').where('phone', isEqualTo: phone).get();
+    if (snap.docs.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Пользователь не найден')));
+      return;
+    }
+    final u = snap.docs.first.data();
+    _openDirect(u['uid'], u['name'] ?? phone);
+  }
+
+  Future<void> _openDirect(String fUid, String fName) async {
+    final myUid = FirebaseAuth.instance.currentUser!.uid;
+    final pair = List.of([myUid, fUid])..sort();
+    final cid = '${pair.first}_${pair.last}';
+    await FirebaseFirestore.instance.collection('chats').doc(cid).set({'title': fName, 'isGroup': false, 'members': pair}, SetOptions(merge: true));
+
 
