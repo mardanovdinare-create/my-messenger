@@ -51,7 +51,6 @@ class MyMessengerApp extends StatelessWidget {
   }
 }
 
-// 1. ЭКРАН РЕГИСТРАЦИИ ПО НОМЕРУ ТЕЛЕФОНА И СМС
 class PhoneAuthScreen extends StatefulWidget {
   const PhoneAuthScreen({super.key});
 
@@ -199,7 +198,6 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
   }
 }
 
-// 2. ГЛАВНЫЙ ЭКРАН: СПИСОК ЧАТОВ И СОЗДАНИЕ ГРУППЫ
 class ChatsHomeScreen extends StatelessWidget {
   const ChatsHomeScreen({super.key});
 
@@ -213,7 +211,7 @@ class ChatsHomeScreen extends StatelessWidget {
         actions: [
           IconButton(
             icon: const Icon(Icons.group_add),
-            tooltip: 'Создать групповой звонок/чат (до 6 чел.)',
+            tooltip: 'Создать группу (до 6 чел.)',
             onPressed: () {
               Navigator.push(
                 context,
@@ -240,7 +238,7 @@ class ChatsHomeScreen extends StatelessWidget {
           if (chats.isEmpty) {
             return const Center(
               child: Text(
-                'Пока нет переписок.\nНажмите на значок контактов внизу, чтобы найти друзей!',
+                'Пока нет переписок.\nНажмите на кнопку Контакты внизу, чтобы найти друзей!',
                 textAlign: TextAlign.center,
               ),
             );
@@ -292,6 +290,13 @@ class ChatsHomeScreen extends StatelessWidget {
   }
 }
 
-// 3. ЭКРАН КОНТАКТОВ ИЗ ТЕЛЕФОННОЙ КНИГИ И ПОИСКА ПО НОМЕРУ
 class ContactsScreen extends StatefulWidget {
   final bool isGroupMode;
+  const ContactsScreen({super.key, required this.isGroupMode});
+
+  @override
+  State<ContactsScreen> createState() => _ContactsScreenState();
+}
+
+class _ContactsScreenState extends State<ContactsScreen> {
+
