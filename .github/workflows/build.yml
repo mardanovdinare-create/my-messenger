@@ -30,15 +30,20 @@ jobs:
       - name: Configure Firebase and Gradle
         run: |
           cp google-services.json android/app/google-services.json
-          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle || true
-          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' android/app/build.gradle || true
-          if [ -f "android/settings.gradle.kts" ]; then
-            sed -i 's/id("com.android.application")/id("com.android.application")\n    id("com.google.gms.google-services") version "4.4.2" apply false/' android/settings.gradle.kts
-            sed -i 's/id("com.android.application")/id("com.android.application")\n    id("com.google.gms.google-services")/' android/app/build.gradle.kts
-          else
-            sed -i 's/id "com.android.application"/id "com.android.application"\n    id "com.google.gms.google-services" version "4.4.2" apply false/' android/settings.gradle
-            sed -i 's/id "com.android.application"/id "com.android.application"\n    id "com.google.gms.google-services"/' android/app/build.gradle
-          fi
+          python3 -c '
+          import os, re
+          for f in ["android/settings.gradle", "android/settings.gradle.kts"]:
+              if os.path.exists(f):
+                  s = open(f).read()
+                  s = re.sub(r"(id\s*[\(\"]com\.android\.application[\)\"]\s+version\s+[\"'\''][^\"'\'']+[\"'\'']\s+apply\s+false)", r"\1\n    id \"com.google.gms.google-services\" version \"4.4.2\" apply false", s)
+                  open(f, "w").write(s)
+          for f in ["android/app/build.gradle", "android/app/build.gradle.kts"]:
+              if os.path.exists(f):
+                  s = open(f).read()
+                  s = s.replace("flutter.minSdkVersion", "23")
+                  s = re.sub(r"(id\s*[\(\"]com\.android\.application[\)\"])", r"\1\n    id \"com.google.gms.google-services\"", s)
+                  open(f, "w").write(s)
+          '
 
       - name: Add permissions
         run: |
