@@ -30,10 +30,10 @@ jobs:
       - name: Configure Firebase and Kotlin
         run: |
           cp google-services.json android/app/google-services.json
-          sed -i 's/1.7.10/1.9.24/g; s/1.8.22/1.9.24/g; s/1.9.0/1.9.24/g' android/settings.gradle
-          sed -i '/org.jetbrains.kotlin.android/a \    id "com.google.gms.google-services" version "4.4.2" apply false' android/settings.gradle
-          sed -i 's/flutter.minSdkVersion/23/g' android/app/build.gradle
-          sed -i '/id "com.android.application"/a \    id "com.google.gms.google-services"' android/app/build.gradle
+          sed -i -E 's/(org\.jetbrains\.kotlin\.android["\)]+ version ["'\''])[^"'\'']+/\11.9.24/g' android/settings.gradle*
+          sed -i '/org.jetbrains.kotlin.android/a \    id "com.google.gms.google-services" version "4.4.2" apply false' android/settings.gradle*
+          sed -i 's/flutter.minSdkVersion/23/g' android/app/build.gradle*
+          sed -i '/com.android.application/a \    id "com.google.gms.google-services"' android/app/build.gradle*
 
       - name: Add permissions
         run: |
@@ -47,6 +47,3 @@ jobs:
         with:
           name: messenger-apk
           path: build/app/outputs/flutter-apk/app-release.apk
-
-
-            
