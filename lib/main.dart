@@ -1,238 +1,297 @@
-import 'dart:convert';
-import 'dart:math';
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:mqtt_client/mqtt_client.dart';
-import 'package:mqtt_client/mqtt_server_client.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter_contacts/flutter_contacts.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:jitsi_meet_flutter_sdk/jitsi_meet_flutter_sdk.dart';
 
-void main() => runApp(MaterialApp(debugShowCheckedModeBanner: false, theme: ThemeData.dark(), home: const LoginPage()));
-
-class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
-  @override
-  State<LoginPage> createState() => _LoginPageState();
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
+  runApp(const MyMessengerApp());
 }
 
-class _LoginPageState extends State<LoginPage> {
-  final n = TextEditingController(), r = TextEditingController(text: '7777');
+String normalizePhone(String raw) {
+  String digits = raw.replaceAll(RegExp(r'\D'), '');
+  if (digits.length == 11 && digits.startsWith('8')) {
+    digits = '7${digits.substring(1)}';
+  }
+  if (digits.length == 10) {
+    digits = '7$digits';
+  }
+  return '+$digits';
+}
+
+class MyMessengerApp extends StatelessWidget {
+  const MyMessengerApp({super.key});
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          const Icon(Icons.bolt, size: 70, color: Colors.blueAccent),
-          TextField(controller: n, decoration: const InputDecoration(labelText: 'Ваше имя')),
-          TextField(controller: r, decoration: const InputDecoration(labelText: 'Код чата с другом')),
-          const SizedBox(height: 20),
-          ElevatedButton(
-            onPressed: () {
-              if (n.text.isNotEmpty && r.text.isNotEmpty) {
-                Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ChatPage(user: n.text.trim(), room: r.text.trim())));
-              }
-            },
-            child: const Text('Войти в чат'),
-          ),
-        ]),
+    return MaterialApp(
+      title: 'Мой Мессенджер',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
+        useMaterial3: true,
+      ),
+      home: StreamBuilder<User?>(
+        stream: FirebaseAuth.instance.authStateChanges(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Scaffold(body: Center(child: CircularProgressIndicator()));
+          }
+          if (snapshot.hasData) {
+            return const ChatsHomeScreen();
+          }
+          return const PhoneAuthScreen();
+        },
       ),
     );
   }
 }
 
-class ChatPage extends StatefulWidget {
-  final String user, room;
-  const ChatPage({super.key, required this.user, required this.room});
+// 1. ЭКРАН РЕГИСТРАЦИИ ПО НОМЕРУ ТЕЛЕФОНА И СМС
+class PhoneAuthScreen extends StatefulWidget {
+  const PhoneAuthScreen({super.key});
+
   @override
-  State<ChatPage> createState() => _ChatPageState();
+  State<PhoneAuthScreen> createState() => _PhoneAuthScreenState();
 }
 
-class _ChatPageState extends State<ChatPage> {
-  final c = TextEditingController();
-  final List<Map<String, dynamic>> msgs = [];
-  late MqttServerClient client;
-  final id = 'u_${Random().nextInt(99999)}';
-  bool ok = false;
+class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
+  final _phoneController = TextEditingController(text: '+7');
+  final _codeController = TextEditingController();
+  final _nameController = TextEditingController();
+  String? _verificationId;
+  bool _codeSent = false;
+  bool _loading = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _connect();
-  }
-
-  Future<void> _connect() async {
-    final host = ['broker', 'hivemq', 'com'].join('.');
-    client = MqttServerClient(host, id)..port = 1883..autoReconnect = true;
-    client.connectionMessage = MqttConnectMessage().withClientIdentifier(id).startClean();
-    try {
-      await client.connect();
-      if (client.connectionStatus?.state == MqttConnectionState.connected) {
-        if (mounted) setState(() => ok = true);
-        final topic = 'mardanov_app/room_${widget.room}';
-        client.subscribe(topic, MqttQos.atMostOnce);
-        client.updates!.listen((list) {
-          final rec = list[0].payload as MqttPublishMessage;
-          final d = jsonDecode(utf8.decode(rec.payload.message));
-          if (d['id'] == id || !mounted) return;
-          if (d['type'] == 'msg') {
-            setState(() => msgs.add({'u': d['u'], 't': d['t'], 'me': false, 'img': d['img'] != null ? base64Decode(d['img']) : null}));
-          } else if (d['type'] == 'ring') {
-            Navigator.push(context, MaterialPageRoute(builder: (_) => LiveCallPage(client: client, room: widget.room, myId: id, callerName: d['u'], isCaller: false)));
-          }
+  Future<void> _sendSms() async {
+    final phone = normalizePhone(_phoneController.text);
+    if (phone.length < 11) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Введите корректный номер телефона')),
+      );
+      return;
+    }
+    setState(() => _loading = true);
+    await FirebaseAuth.instance.verifyPhoneNumber(
+      phoneNumber: phone,
+      verificationCompleted: (PhoneAuthCredential credential) async {
+        await _signInWithCredential(credential, phone);
+      },
+      verificationFailed: (FirebaseAuthException e) {
+        setState(() => _loading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Ошибка: ${e.message}')),
+        );
+      },
+      codeSent: (String verificationId, int? resendToken) {
+        setState(() {
+          _verificationId = verificationId;
+          _codeSent = true;
+          _loading = false;
         });
-      }
-    } catch (_) {}
+      },
+      codeAutoRetrievalTimeout: (String verificationId) {
+        _verificationId = verificationId;
+      },
+    );
   }
 
-  void _send({String? custom, Uint8List? imgBytes}) {
-    final t = custom ?? c.text.trim();
-    if (t.isEmpty && imgBytes == null) return;
-    setState(() { msgs.add({'u': widget.user, 't': t, 'me': true, 'img': imgBytes}); if (custom == null && imgBytes == null) c.clear(); });
-    if (ok) {
-      final map = {'type': 'msg', 'id': id, 'u': widget.user, 't': t};
-      if (imgBytes != null && imgBytes.length < 180000) map['img'] = base64Encode(imgBytes);
-      final b = MqttClientPayloadBuilder()..addUTF8String(jsonEncode(map));
-      client.publishMessage('mardanov_app/room_${widget.room}', MqttQos.atMostOnce, b.payload!);
+  Future<void> _verifyCode() async {
+    if (_verificationId == null || _codeController.text.trim().isEmpty) return;
+    setState(() => _loading = true);
+    try {
+      final credential = PhoneAuthProvider.credential(
+        verificationId: _verificationId!,
+        smsCode: _codeController.text.trim(),
+      );
+      await _signInWithCredential(credential, normalizePhone(_phoneController.text));
+    } catch (e) {
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Неверный код из СМС')),
+      );
     }
   }
 
-  void _startCall() {
-    if (!ok) return;
-    final b = MqttClientPayloadBuilder()..addUTF8String(jsonEncode({'type': 'ring', 'id': id, 'u': widget.user}));
-    client.publishMessage('mardanov_app/room_${widget.room}', MqttQos.atMostOnce, b.payload!);
-    Navigator.push(context, MaterialPageRoute(builder: (_) => LiveCallPage(client: client, room: widget.room, myId: id, callerName: 'Чат #${widget.room}', isCaller: true)));
+  Future<void> _signInWithCredential(PhoneAuthCredential credential, String phone) async {
+    final userCred = await FirebaseAuth.instance.signInWithCredential(credential);
+    final uid = userCred.user!.uid;
+    final name = _nameController.text.trim().isEmpty ? phone : _nameController.text.trim();
+
+    await FirebaseFirestore.instance.collection('users').doc(uid).set({
+      'uid': uid,
+      'phone': phone,
+      'name': name,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   @override
   Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Вход в мессенджер')),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.chat_bubble_rounded, size: 64, color: Colors.teal),
+            const SizedBox(height: 20),
+            if (!_codeSent) ...[
+              TextField(
+                controller: _nameController,
+                decoration: const InputDecoration(
+                  labelText: 'Ваше имя (как вас увидят друзья)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _phoneController,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Номер телефона (+7...)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: _loading ? null : _sendSms,
+                  child: _loading
+                      ? const CircularProgressIndicator()
+                      : const Text('Получить СМС-код'),
+                ),
+              ),
+            ] else ...[
+              Text('Код отправлен на ${_phoneController.text}'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _codeController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Код из СМС',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: _loading ? null : _verifyCode,
+                  child: _loading
+                      ? const CircularProgressIndicator()
+                      : const Text('Войти'),
+                ),
+              ),
+            ]
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// 2. ГЛАВНЫЙ ЭКРАН: СПИСОК ЧАТОВ И СОЗДАНИЕ ГРУППЫ
+class ChatsHomeScreen extends StatelessWidget {
+  const ChatsHomeScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final currentUser = FirebaseAuth.instance.currentUser!;
+
     return Scaffold(
       appBar: AppBar(
-        title: Text('#${widget.room} (${ok ? "В сети" : "..."})'),
+        title: const Text('Мои чаты'),
         actions: [
-          IconButton(icon: const Icon(Icons.sos, color: Colors.red), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SosPage()))),
-          IconButton(icon: const Icon(Icons.call, color: Colors.green), onPressed: _startCall),
+          IconButton(
+            icon: const Icon(Icons.group_add),
+            tooltip: 'Создать групповой звонок/чат (до 6 чел.)',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ContactsScreen(isGroupMode: true)),
+              );
+            },
+          ),
+          IconButton(
+            icon: const Icon(Icons.logout),
+            onPressed: () => FirebaseAuth.instance.signOut(),
+          ),
         ],
       ),
-      body: Column(children: [
-        Expanded(child: ListView.builder(itemCount: msgs.length, itemBuilder: (_, i) {
-          final m = msgs[i];
-          final Uint8List? img = m['img'];
-          return Align(
-            alignment: m['me'] ? Alignment.centerRight : Alignment.centerLeft,
-            child: Container(
-              margin: const EdgeInsets.all(6),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: m['me'] ? Colors.blue : Colors.grey[800], borderRadius: BorderRadius.circular(12)),
-              child: img != null ? Image.memory(img, width: 150) : Text('${m['u']}: ${m['t']}'),
-            ),
-          );
-        })),
-        Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: ['😎', '🔥', '🚀', '❤️', '👍'].map((s) => TextButton(onPressed: () => _send(custom: s), child: Text(s, style: const TextStyle(fontSize: 24)))).toList()),
-        Row(children: [
-          Expanded(
-            child: TextField(
-              controller: c,
-              contentInsertionConfiguration: ContentInsertionConfiguration(
-                allowedMimeTypes: const ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
-                onContentInserted: (content) { if (content.hasData && content.data != null) _send(imgBytes: content.data); },
+      body: StreamBuilder<QuerySnapshot>(
+        stream: FirebaseFirestore.instance
+            .collection('chats')
+            .where('members', arrayContains: currentUser.uid)
+            .snapshots(),
+        builder: (context, snapshot) {
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final chats = snapshot.data!.docs;
+          if (chats.isEmpty) {
+            return const Center(
+              child: Text(
+                'Пока нет переписок.\nНажмите на значок контактов внизу, чтобы найти друзей!',
+                textAlign: TextAlign.center,
               ),
-              decoration: const InputDecoration(hintText: ' Сообщение или стикер...'),
-            ),
-          ),
-          IconButton(icon: const Icon(Icons.send), onPressed: () => _send()),
-        ]),
-      ]),
+            );
+          }
+
+          return ListView.builder(
+            itemCount: chats.length,
+            itemBuilder: (context, index) {
+              final chat = chats[index];
+              final data = chat.data() as Map<String, dynamic>;
+              final title = data['title'] ?? 'Чат';
+              final lastMsg = data['lastMessage'] ?? 'Нет сообщений';
+              final isGroup = data['isGroup'] == true;
+
+              return ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: Colors.teal,
+                  child: Icon(isGroup ? Icons.groups : Icons.person, color: Colors.white),
+                ),
+                title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(lastMsg, maxLines: 1, overflow: TextOverflow.ellipsis),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ChatRoomScreen(
+                        chatId: chat.id,
+                        chatTitle: title,
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          );
+        },
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const ContactsScreen(isGroupMode: false)),
+          );
+        },
+        icon: const Icon(Icons.contacts),
+        label: const Text('Контакты'),
+      ),
     );
   }
 }
 
-class LiveCallPage extends StatefulWidget {
-  final MqttServerClient client;
-  final String room, myId, callerName;
-  final bool isCaller;
-  const LiveCallPage({super.key, required this.client, required this.room, required this.myId, required this.callerName, required this.isCaller});
-  @override
-  State<LiveCallPage> createState() => _LiveCallPageState();
-}
-
-class _LiveCallPageState extends State<LiveCallPage> {
-  RTCPeerConnection? _pc;
-  MediaStream? _localStream;
-  String status = 'Соединение...';
-  bool mute = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _initCall();
-  }
-
-  void _sendSig(Map<String, dynamic> data) {
-    data['id'] = widget.myId;
-    final b = MqttClientPayloadBuilder()..addUTF8String(jsonEncode(data));
-    widget.client.publishMessage('mardanov_app/sig_${widget.room}', MqttQos.atMostOnce, b.payload!);
-  }
-
-  Future<void> _initCall() async {
-    final stun = ['stun', 'l', 'google', 'com:19302'].join('.');
-    _pc = await createPeerConnection({'iceServers': [{'urls': 'stun:$stun'}]});
-    _localStream = await navigator.mediaDevices.getUserMedia({'audio': true, 'video': false});
-    _localStream!.getTracks().forEach((t) => _pc!.addTrack(t, _localStream!));
-
-    _pc!.onIceCandidate = (c) {
-      if (c.candidate != null) _sendSig({'type': 'ice', 'c': c.toMap()});
-    };
-    _pc!.onConnectionState = (s) {
-      if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected && mounted) setState(() => status = 'Идёт разговор (Живой звук)');
-    };
-
-    final sigTopic = 'mardanov_app/sig_${widget.room}';
-    widget.client.subscribe(sigTopic, MqttQos.atMostOnce);
-    widget.client.updates!.listen((list) async {
-      final rec = list[0].payload as MqttPublishMessage;
-      final d = jsonDecode(utf8.decode(rec.payload.message));
-      if (d['id'] == widget.myId) return;
-      if (d['type'] == 'offer') {
-        await _pc!.setRemoteDescription(RTCSessionDescription(d['sdp'], 'offer'));
-        final ans = await _pc!.createAnswer();
-        await _pc!.setLocalDescription(ans);
-        _sendSig({'type': 'answer', 'sdp': ans.sdp});
-      } else if (d['type'] == 'answer') {
-        await _pc!.setRemoteDescription(RTCSessionDescription(d['sdp'], 'answer'));
-      } else if (d['type'] == 'ice') {
-        await _pc!.addCandidate(RTCIceCandidate(d['c']['candidate'], d['c']['sdpMid'], d['c']['sdpMLineIndex']));
-      } else if (d['type'] == 'bye' && mounted) {
-        Navigator.pop(context);
-      }
-    });
-
-    if (widget.isCaller) {
-      await Future.delayed(const Duration(seconds: 2));
-      final offer = await _pc!.createOffer();
-      await _pc!.setLocalDescription(offer);
-      _sendSig({'type': 'offer', 'sdp': offer.sdp});
-    }
-  }
-
-  @override
-  void dispose() {
-    _sendSig({'type': 'bye'});
-    _localStream?.dispose();
-    _pc?.close();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF090D16),
-      body: Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        const Icon(Icons.phone_in_talk, size: 80, color: Colors.greenAccent),
-        const SizedBox(height: 16),
-        Text(widget.callerName, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
-        Text(status, style: const TextStyle(color: Colors.greenAccent)),
-        const SizedBox(height: 40),
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          FloatingActionButton(heroTag: 'm', onPressed: () {
-            setState(() => mute = !mute);
+// 3. ЭКРАН КОНТАКТОВ ИЗ ТЕЛЕФОННОЙ КНИГИ И ПОИСКА ПО НОМЕРУ
+class ContactsScreen extends StatefulWidget {
+  final bool isGroupMode;
