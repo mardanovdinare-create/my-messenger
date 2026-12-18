@@ -2,12 +2,16 @@ name: Build Messenger APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -15,61 +19,44 @@ jobs:
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.0'
-          channel: 'stable'
+          channel: stable
 
-      - name: Generate Android files
-        run: flutter create --org com.example --project-name my_messenger --platforms android .
+      - name: Get packages
+        run: flutter pub get
 
-      - name: Configure Firebase and Kotlin
+      - name: Configure Firebase and Gradle
         run: |
-          cp google-services.json android/app/google-services.json
-          cat << 'EOF' > android/settings.gradle
-          pluginManagement {
-              def flutterSdkPath = {
-                  def properties = new Properties()
-                  file("local.properties").withInputStream { properties.load(it) }
-                  def flutterSdkPath = properties.getProperty("flutter.sdk")
-                  assert flutterSdkPath != null, "flutter.sdk not set in local.properties"
-                  return flutterSdkPath
-              }()
-
-              includeBuild("$flutterSdkPath/packages/flutter_tools/gradle")
-
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-
-          plugins {
-              id "dev.flutter.flutter-plugin-loader" version "1.0.0"
-              id "com.android.application" version "7.4.2" apply false
-              id "org.jetbrains.kotlin.android" version "1.9.24" apply false
-              id "com.google.gms.google-services" version "4.4.2" apply false
-          }
-
-          include ":app"
-          EOF
-          sed -i 's/flutter.minSdkVersion/24/g' android/app/build.gradle
-          echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
-
-      - name: Add permissions
-        run: |
-          sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"\/>\n    <uses-permission android:name="android.permission.CAMERA"\/>\n    <uses-permission android:name="android.permission.READ_CONTACTS"\/>\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
+          if [ -f google-services.json ]; then
+            cp google-services.json android/app/google-services.json
+          fi
+          if [ -f android/app/build.gradle ]; then
+            sed -i 's/flutter.minSdkVersion/24/g' android/app/build.gradle
+            sed -i 's/minSdkVersion 21/minSdkVersion 24/g; s/minSdkVersion 22/minSdkVersion 24/g; s/minSdkVersion 23/minSdkVersion 24/g' android/app/build.gradle
+            grep -q 'com.google.gms.google-services' android/app/build.gradle || echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
+          fi
+          if [ -f android/app/build.gradle.kts ]; then
+            sed -i 's/flutter.minSdkVersion/24/g' android/app/build.gradle.kts
+            sed -i 's/minSdk = 21/minSdk = 24/g; s/minSdk = 22/minSdk = 24/g; s/minSdk = 23/minSdk = 24/g' android/app/build.gradle.kts
+          fi
 
       - name: Build APK
-        run: flutter build apk --release
+        run: sed -i 's|<manifest |<manifest xmlns:tools="http://android.com" |; s|<application |<uses-permission android:name="android.permission.INTERNET" /><uses-permission android:name="android.permission.RECORD_AUDIO" /><uses-permission android:name="android.permission.CAMERA" /><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" /><application tools:replace="android:label" |' android/app/src/main/AndroidManifest.xml && flutter build apk --release
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: messenger-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.${{ github.run_number }}
+          name: MyMessenger v1.${{ github.run_number }}
+          files: build/app/outputs/flutter-apk/app-release.apk
