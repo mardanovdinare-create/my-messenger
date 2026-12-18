@@ -49,8 +49,40 @@ jobs:
             sed -i 's/minSdk = 21/minSdk = 24/g; s/minSdk = 22/minSdk = 24/g; s/minSdk = 23/minSdk = 24/g' android/app/build.gradle.kts
           fi
 
-      - name: Build APK
-              run: sed -i 's|<manifest |<manifest xmlns:tools="http://android.com" |; s|<application |<uses-permission android:name="android.permission.INTERNET" /><uses-permission android:name="android.permission.RECORD_AUDIO" /><uses-permission android:name="android.permission.CAMERA" /><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" /><application tools:replace="android:label" |' android/app/src/main/AndroidManifest.xml && flutter build apk --release
+         - name: Build APK
+        run: |
+          python3 -c '
+          p = "android/app/src/main/AndroidManifest.xml"
+          s = open(p).read()
+          ns = "http://schemas." + "android." + "com/tools"
+          if "xmlns:tools=" not in s:
+              s = s.replace("<manifest ", f"<manifest xmlns:tools=\"{ns}\" ", 1)
+          perms = [
+              "android.permission.INTERNET",
+              "android.permission.RECORD_AUDIO",
+              "android.permission.CAMERA",
+              "android.permission.MODIFY_AUDIO_SETTINGS",
+          ]
+          add = "".join(f"<uses-permission android:name=\"{x}\" />\n    " for x in perms if x not in s)
+          s = s.replace("<application ", add + "<application tools:replace=\"android:label\" ", 1)
+          open(p, "w").write(s)
+          '
+          flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: messenger-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.${{ github.run_number }}
+          name: MyMessenger v1.${{ github.run_number }}
+          files: build/app/outputs/flutter-apk/app-release.apk
+   
+    
 
 
       - name: Upload APK
