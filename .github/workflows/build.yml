@@ -53,14 +53,15 @@ jobs:
               open(path, "w").write(s)
           '
 
-      - name: Build APK
+           - name: Build APK
         run: |
           python3 -c '
+          import re
           p = "android/app/src/main/AndroidManifest.xml"
           s = open(p).read()
           ns = "http://schemas." + "android." + "com/tools"
           if "xmlns:tools=" not in s:
-              s = s.replace("<manifest ", f"<manifest xmlns:tools=\"{ns}\" ", 1)
+              s = re.sub(r"<manifest(?=[\s>])", f"<manifest xmlns:tools=\"{ns}\"", s, count=1)
           perms = [
               "android.permission.INTERNET",
               "android.permission.RECORD_AUDIO",
@@ -68,10 +69,13 @@ jobs:
               "android.permission.MODIFY_AUDIO_SETTINGS",
           ]
           add = "".join(f"<uses-permission android:name=\"{x}\" />\n    " for x in perms if x not in s)
-          s = s.replace("<application ", add + "<application tools:replace=\"android:label\" ", 1)
+          if "tools:replace=" not in s:
+              s = re.sub(r"<application(?=[\s>])", add + "<application tools:replace=\"android:label\"", s, count=1)
           open(p, "w").write(s)
           '
           flutter build apk --release
+ 
+        
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
