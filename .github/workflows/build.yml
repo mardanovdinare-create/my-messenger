@@ -58,7 +58,7 @@ jobs:
 
           include ":app"
           EOF
-          sed -i 's/flutter.minSdkVersion/23/g' android/app/build.gradle
+          sed -i 's/flutter.minSdkVersion/24/g' android/app/build.gradle
           echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
 
       - name: Add permissions
