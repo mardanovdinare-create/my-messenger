@@ -32,6 +32,10 @@ jobs:
 
       - name: Configure Firebase and Gradle
         run: |
+          if [ ! -d android ]; then
+            flutter create . --platforms=android
+          fi
+          mkdir -p android/app
           if [ -f google-services.json ]; then
             cp google-services.json android/app/google-services.json
           fi
@@ -46,7 +50,8 @@ jobs:
           fi
 
       - name: Build APK
-        run: sed -i 's|<manifest |<manifest xmlns:tools="http://android.com" |; s|<application |<uses-permission android:name="android.permission.INTERNET" /><uses-permission android:name="android.permission.RECORD_AUDIO" /><uses-permission android:name="android.permission.CAMERA" /><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" /><application tools:replace="android:label" |' android/app/src/main/AndroidManifest.xml && flutter build apk --release
+              run: sed -i 's|<manifest |<manifest xmlns:tools="http://android.com" |; s|<application |<uses-permission android:name="android.permission.INTERNET" /><uses-permission android:name="android.permission.RECORD_AUDIO" /><uses-permission android:name="android.permission.CAMERA" /><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" /><application tools:replace="android:label" |' android/app/src/main/AndroidManifest.xml && flutter build apk --release
+
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
