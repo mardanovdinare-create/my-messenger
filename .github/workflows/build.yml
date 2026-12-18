@@ -39,17 +39,21 @@ jobs:
           if [ -f google-services.json ]; then
             cp google-services.json android/app/google-services.json
           fi
-          if [ -f android/app/build.gradle ]; then
-            sed -i 's/flutter.minSdkVersion/24/g' android/app/build.gradle
-            sed -i 's/minSdkVersion 21/minSdkVersion 24/g; s/minSdkVersion 22/minSdkVersion 24/g; s/minSdkVersion 23/minSdkVersion 24/g' android/app/build.gradle
-            grep -q 'com.google.gms.google-services' android/app/build.gradle || echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
-          fi
-          if [ -f android/app/build.gradle.kts ]; then
-            sed -i 's/flutter.minSdkVersion/24/g' android/app/build.gradle.kts
-            sed -i 's/minSdk = 21/minSdk = 24/g; s/minSdk = 22/minSdk = 24/g; s/minSdk = 23/minSdk = 24/g' android/app/build.gradle.kts
-          fi
+          python3 -c '
+          import os, re
+          for path in ["android/app/build.gradle", "android/app/build.gradle.kts"]:
+              if not os.path.exists(path):
+                  continue
+              s = open(path).read()
+              s = s.replace("flutter.minSdkVersion", "24")
+              s = re.sub(r"minSdkVersion\s+2[123]", "minSdkVersion 24", s)
+              s = re.sub(r"minSdk\s*=\s*2[123]", "minSdk = 24", s)
+              if path.endswith(".gradle") and "com.google.gms.google-services" not in s:
+                  s += "\napply plugin: '\''com.google.gms.google-services'\''\n"
+              open(path, "w").write(s)
+          '
 
-         - name: Build APK
+      - name: Build APK
         run: |
           python3 -c '
           p = "android/app/src/main/AndroidManifest.xml"
@@ -68,22 +72,6 @@ jobs:
           open(p, "w").write(s)
           '
           flutter build apk --release
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: messenger-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
-
-      - name: Publish Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.${{ github.run_number }}
-          name: MyMessenger v1.${{ github.run_number }}
-          files: build/app/outputs/flutter-apk/app-release.apk
-   
-    
-
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
