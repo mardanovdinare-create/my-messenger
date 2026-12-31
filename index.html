@@ -4,19 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GitHub Messenger</title>
-  <script src="https://unpkg.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
   <style>
     :root {
       --bg: #0e1621;
       --panel: #17212b;
-      --accent: #2b5278;
       --msg-out: #2b5278;
       --msg-in: #182533;
       --text: #f5f5f5;
       --muted: #7f91a4;
       --btn: #5288c1;
-      --danger: #e53935;
       --ok: #4caf50;
+      --err: #ef5350;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { background: var(--bg); color: var(--text); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
@@ -38,11 +37,10 @@
     }
     input:focus { border-color: var(--btn); }
     button {
-      width: 100%; padding: 12px; border: none; border-radius: 10px; background: var(--btn);
-      color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; transition: 0.15s;
+      width: 100%; padding: 13px; border: none; border-radius: 10px; background: var(--btn);
+      color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; touch-action: manipulation;
     }
-    button:active { opacity: 0.85; }
-    button.secondary { background: #243447; margin-top: 8px; font-size: 14px; padding: 10px; }
+    button:active { opacity: 0.85; transform: scale(0.99); }
 
     /* Основной экран */
     #chat-screen { display: none; flex-direction: column; height: 100%; }
@@ -54,12 +52,13 @@
     .status { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
     .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
     .dot.online { background: var(--ok); }
+    .dot.error { background: var(--err); }
     .id-box {
       display: flex; align-items: center; justify-content: space-between;
       background: #0e1621; padding: 8px 10px; border-radius: 8px; font-size: 13px;
     }
     .id-box span { color: var(--btn); font-weight: 600; word-break: break-all; }
-    .copy-btn { width: auto; padding: 5px 10px; font-size: 12px; border-radius: 6px; margin-left: 8px; }
+    .copy-btn { width: auto; padding: 6px 12px; font-size: 12px; border-radius: 6px; margin-left: 8px; }
 
     .connect-row { display: flex; gap: 8px; }
     .connect-row input { margin-bottom: 0; padding: 9px 12px; font-size: 14px; }
@@ -71,7 +70,7 @@
     }
     .sys-msg {
       align-self: center; background: rgba(255,255,255,0.07); color: var(--muted);
-      font-size: 12px; padding: 5px 12px; border-radius: 12px; text-align: center; max-width: 90%;
+      font-size: 12px; padding: 6px 12px; border-radius: 12px; text-align: center; max-width: 92%;
     }
     .msg {
       max-width: 80%; padding: 9px 13px; border-radius: 14px; font-size: 15px; line-height: 1.35;
@@ -98,8 +97,8 @@
     <div class="card">
       <h2>Мой Мессенджер</h2>
       <p>Введите ваше имя, чтобы получить личный ID для связи</p>
-      <input type="text" id="username-input" placeholder="Ваше имя (например, Алекс)" maxlength="24" />
-      <button id="start-btn">Войти в чат</button>
+      <input type="text" id="username-input" placeholder="Ваше имя (например, Динар)" maxlength="24" />
+      <button type="button" id="start-btn" onclick="enterChat()">Войти в чат</button>
     </div>
   </div>
 
@@ -108,15 +107,15 @@
     <header>
       <div class="top-row">
         <strong id="user-title">Чат</strong>
-        <div class="status"><span class="dot" id="status-dot"></span><span id="status-text">Ожидание</span></div>
+        <div class="status"><span class="dot" id="status-dot"></span><span id="status-text">Подключение...</span></div>
       </div>
       <div class="id-box">
         <div>Ваш ID: <span id="my-id">генерируется...</span></div>
-        <button class="copy-btn" id="copy-btn">Копировать</button>
+        <button type="button" class="copy-btn" id="copy-btn" onclick="copyMyId()">Копировать</button>
       </div>
       <div class="connect-row">
         <input type="text" id="peer-id-input" placeholder="Вставьте ID собеседника..." />
-        <button id="connect-btn">Связаться</button>
+        <button type="button" id="connect-btn" onclick="connectToPeer()">Связаться</button>
       </div>
     </header>
 
@@ -124,31 +123,17 @@
 
     <footer>
       <input type="text" id="msg-input" placeholder="Сообщение..." disabled />
-      <button id="send-btn" disabled>➤</button>
+      <button type="button" id="send-btn" onclick="sendMessage()" disabled>➤</button>
     </footer>
   </div>
 
   <script>
-    const loginScreen = document.getElementById('login-screen');
-    const chatScreen = document.getElementById('chat-screen');
-    const usernameInput = document.getElementById('username-input');
-    const startBtn = document.getElementById('start-btn');
-    const myIdSpan = document.getElementById('my-id');
-    const copyBtn = document.getElementById('copy-btn');
-    const peerIdInput = document.getElementById('peer-id-input');
-    const connectBtn = document.getElementById('connect-btn');
-    const messagesDiv = document.getElementById('messages');
-    const msgInput = document.getElementById('msg-input');
-    const sendBtn = document.getElementById('send-btn');
-    const statusDot = document.getElementById('status-dot');
-    const statusText = document.getElementById('status-text');
-    const userTitle = document.getElementById('user-title');
-
     let peer = null;
     let conn = null;
     let myName = '';
 
     function addSystemMessage(text) {
+      const messagesDiv = document.getElementById('messages');
       const div = document.createElement('div');
       div.className = 'sys-msg';
       div.textContent = text;
@@ -157,6 +142,7 @@
     }
 
     function addChatMessage(author, text, isOut) {
+      const messagesDiv = document.getElementById('messages');
       const div = document.createElement('div');
       div.className = 'msg ' + (isOut ? 'out' : 'in');
 
@@ -182,14 +168,21 @@
     }
 
     function setConnectedState(connected, remoteName) {
+      const msgInput = document.getElementById('msg-input');
+      const sendBtn = document.getElementById('send-btn');
+      const statusDot = document.getElementById('status-dot');
+      const statusText = document.getElementById('status-text');
+
       msgInput.disabled = !connected;
       sendBtn.disabled = !connected;
+      statusDot.classList.remove('error');
+
       if (connected) {
         statusDot.classList.add('online');
         statusText.textContent = remoteName ? 'В сети: ' + remoteName : 'Подключено';
       } else {
         statusDot.classList.remove('online');
-        statusText.textContent = 'Не подключено';
+        statusText.textContent = 'Ожидание собеседника';
       }
     }
 
@@ -199,13 +192,13 @@
       }
       conn = connection;
 
-      conn.on('open', () => {
+      conn.on('open', function () {
         setConnectedState(true, conn.peer);
         addSystemMessage('Соединение установлено! Можно писать сообщения.');
         conn.send({ type: 'hello', name: myName });
       });
 
-      conn.on('data', (data) => {
+      conn.on('data', function (data) {
         if (!data || typeof data !== 'object') return;
         if (data.type === 'hello') {
           setConnectedState(true, data.name || 'Собеседник');
@@ -215,41 +208,39 @@
         }
       });
 
-      conn.on('close', () => {
+      conn.on('close', function () {
         setConnectedState(false);
         addSystemMessage('Собеседник отключился.');
       });
 
-      conn.on('error', (err) => {
-        addSystemMessage('Ошибка соединения: ' + err.type);
+      conn.on('error', function (err) {
+        addSystemMessage('Ошибка соединения: ' + (err.type || err));
       });
     }
 
-    startBtn.addEventListener('click', () => {
-      const val = usernameInput.value.trim();
+    function enterChat() {
+      const val = document.getElementById('username-input').value.trim();
       myName = val || 'Гость';
-      userTitle.textContent = myName;
-      loginScreen.style.display = 'none';
-      chatScreen.style.display = 'flex';
+      document.getElementById('user-title').textContent = myName;
+      document.getElementById('login-screen').style.display = 'none';
+      document.getElementById('chat-screen').style.display = 'flex';
 
-      const randomCode = 'msg-' + Math.random().toString(36).substring(2, 8);
-      peer = new Peer(randomCode);
+      if (typeof Peer === 'undefined') {
+        document.getElementById('my-id').textContent = 'нет связи с сервером';
+        document.getElementById('status-dot').classList.add('error');
+        document.getElementById('status-text').textContent = 'Ошибка сети';
+        addSystemMessage('Не удалось загрузить модуль связи. Откройте страницу в обычном браузере (Chrome/Яндекс) или проверьте интернет.');
+        return;
+      }
 
-      peer.on('open', (id) => {
-        myIdSpan.textContent = id;
-        addSystemMessage('Скопируйте ваш ID сверху и отправьте другу, или вставьте его ID и нажмите «Связаться».');
-      });
+      try {
+        const randomCode = 'msg-' + Math.random().toString(36).substring(2, 8);
+        peer = new Peer(randomCode);
 
-      peer.on('connection', (incomingConn) => {
-        setupConnection(incomingConn);
-      });
+        peer.on('open', function (id) {
+          document.getElementById('my-id').textContent = id;
+          document.getElementById('status-text').textContent = 'В сети (ожидание)';
+          addSystemMessage('Ваш ID готов! Скопируйте его сверху и отправьте другу, или вставьте ID друга и нажмите «Связаться».');
+        });
 
-      peer.on('error', (err) => {
-        addSystemMessage('Ошибка сети: ' + err.type);
-      });
-    });
-
-    copyBtn.addEventListener('click', () => {
-      const idText = myIdSpan.textContent;
-      if (!idText || idText.includes('...')) return;
-      navigator.clipboard.writeText(idText).then(() => {
+        peer.on('connection', function (incomingConn) {
